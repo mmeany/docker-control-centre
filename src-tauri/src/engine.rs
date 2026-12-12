@@ -113,7 +113,7 @@ impl Engine {
 
     /// For tests against a real engine: DOCKER_HOST, a docker context, or the
     /// likeliest place for this OS (no pinging).
-    #[cfg(test)]
+    #[cfg(all(test, feature = "integration"))]
     pub fn from_env() -> Engine {
         let i = crate::engine_select::Inputs::gather(None);
         Engine::new(Selection {
