@@ -120,8 +120,9 @@ pub fn copy_body(from: &str, to: &str) -> ContainerCreateBody {
     )
 }
 
-/// A helper that reads a volume (the integration test).
-#[cfg(all(test, feature = "integration"))]
+/// A helper that reads a volume (the integration test, which runs compose
+/// through WSL: `commands::compose::integration`).
+#[cfg(all(test, feature = "integration", windows))]
 pub fn read_body(volume: &str, script: &str) -> ContainerCreateBody {
     helper_body(script, vec![volume_mount(volume, "/v", true)])
 }

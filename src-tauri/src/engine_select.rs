@@ -356,7 +356,7 @@ pub async fn resolve(i: &Inputs) -> Selection {
 }
 
 /// Without pinging (integration tests): a fixed address, else the fallback.
-#[cfg(test)]
+#[cfg(all(test, feature = "integration"))]
 pub fn pick_without_ping(i: &Inputs) -> String {
     match plan(i) {
         Plan::Fixed { address, .. } => address,
