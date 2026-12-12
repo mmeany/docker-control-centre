@@ -45,7 +45,7 @@ export function AboutDialog({ endpoint, onClose, onError }: Props) {
           </div>
           <p>
             Manage a Docker engine the way File Explorer manages files: containers, Compose projects, images, volumes and networks as folders, with logs,
-            terminals, stats and files inside containers. Built for Docker Engine in WSL, and works with any engine on <span className="mono">DOCKER_HOST</span>.
+            terminals, stats and files inside containers. Built for Docker Engine in WSL, and works with Docker Desktop and Docker on Linux and macOS (Settings › Docker engine).
           </p>
           <p className="hint">Connected to {endpoint ?? "no engine"}.</p>
           <p>

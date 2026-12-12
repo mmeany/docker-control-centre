@@ -44,14 +44,26 @@ pub struct Output {
 
 fn runner(state: &AppState) -> Runner {
     let s = state.settings.load();
-    Runner::from_values(
+    match Runner::from_values(
         s.values.get(compose::MODE_KEY),
         s.values.get(compose::DISTRO_KEY),
-    )
+    ) {
+        Runner::Host { .. } => Runner::Host {
+            docker_host: Some(state.engine().endpoint.display().to_string()),
+        },
+        wsl => wsl,
+    }
 }
 
-fn command(program: &str, args: &[String], dir: Option<&str>) -> Command {
+/// A command for `runner` (None: not a compose run, e.g. `wsl.exe -l`).
+fn command(program: &str, args: &[String], dir: Option<&str>, runner: Option<&Runner>) -> Command {
     let mut c = Command::new(program);
+    if let Some(Runner::Host {
+        docker_host: Some(h),
+    }) = runner
+    {
+        c.env("DOCKER_HOST", h);
+    }
     c.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -79,7 +91,7 @@ fn spawn_error(program: &str, e: std::io::Error) -> AppError {
 /// Runs a compose verb to completion and returns everything it printed.
 pub async fn run_once(runner: &Runner, target: &Target, verb: &str) -> Result<Output, AppError> {
     let (program, args, dir) = compose::command_line(runner, target, verb)?;
-    let out = command(&program, &args, dir.as_deref())
+    let out = command(&program, &args, dir.as_deref(), Some(runner))
         .output()
         .await
         .map_err(|e| spawn_error(&program, e))?;
@@ -135,8 +147,9 @@ pub fn compose_run(
     verb: String,
     on_message: Channel<ComposeMessage>,
 ) -> Result<u64, AppError> {
-    let (program, args, dir) = compose::command_line(&runner(&state), &target, &verb)?;
-    let mut child = command(&program, &args, dir.as_deref())
+    let runner = runner(&state);
+    let (program, args, dir) = compose::command_line(&runner, &target, &verb)?;
+    let mut child = command(&program, &args, dir.as_deref(), Some(&runner))
         .spawn()
         .map_err(|e| spawn_error(&program, e))?;
     let _ = on_message.send(ComposeMessage::Line {
@@ -195,7 +208,7 @@ pub async fn wsl_distros() -> Result<Vec<Distro>, AppError> {
     if !cfg!(windows) {
         return Ok(vec![]);
     }
-    let out = command("wsl.exe", &["-l".into(), "-v".into()], None)
+    let out = command("wsl.exe", &["-l".into(), "-v".into()], None, None)
         .output()
         .await
         .map_err(|e| spawn_error("wsl.exe", e))?;
@@ -308,7 +321,7 @@ fn pinned_list(state: &AppState) -> Vec<Pinned> {
 async fn wsl_runs_in(state: &AppState) -> Option<String> {
     match runner(state) {
         Runner::Wsl { .. } => read_distro(state).await,
-        Runner::Host => None,
+        Runner::Host { .. } => None,
     }
 }
 
@@ -530,8 +543,9 @@ pub async fn compose_unnamed_volumes(
     state: State<'_, AppState>,
     target: Target,
 ) -> Result<UnnamedVolumes, AppError> {
-    let docker = state.engine.docker()?;
-    let endpoint = state.engine.endpoint.display();
+    let engine = state.engine();
+    let docker = engine.docker()?;
+    let endpoint = engine.endpoint.display();
 
     let (spec, config_error) = match read_spec(&state, &target).await {
         Ok(s) => (Some(s), None),
@@ -683,7 +697,7 @@ pub async fn compose_name_volumes(
         let text = read_text(&local).await?;
         files.push((local, text));
     }
-    let e = &state.engine;
+    let e = state.engine();
     let existing: HashSet<String> = e
         .docker()?
         .list_volumes(None::<bollard::query_parameters::ListVolumesOptions>)
@@ -802,8 +816,9 @@ pub async fn compose_move_volumes(
             ..f
         });
     }
-    let docker = state.engine.docker()?.clone();
-    let endpoint = state.engine.endpoint.display().to_string();
+    let engine = state.engine();
+    let docker = engine.docker()?.clone();
+    let endpoint = engine.endpoint.display().to_string();
     let runner = runner(&state);
     let id = state.streams.next_id();
     let app = window.app_handle().clone();
@@ -962,6 +977,7 @@ mod integration {
                 script,
             ],
             None,
+            None,
         )
         .output()
         .await
@@ -1000,6 +1016,7 @@ mod integration {
                 "-rf".into(),
                 dir,
             ],
+            None,
             None,
         )
         .output()

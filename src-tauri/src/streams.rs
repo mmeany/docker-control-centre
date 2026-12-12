@@ -39,6 +39,13 @@ impl StreamRegistry {
         }
     }
 
+    /// Stops every stream in every window (the engine changed).
+    pub fn stop_all(&self) {
+        for (_, (_, t)) in self.tasks.lock().unwrap().drain() {
+            t.abort();
+        }
+    }
+
     pub fn stop_window(&self, window: &str) {
         self.tasks.lock().unwrap().retain(|_, (w, t)| {
             if w == window {

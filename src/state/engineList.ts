@@ -1,5 +1,6 @@
 // A list from the engine (containers, images, …) that loads once connected
-// and reloads when its resource changes, on reconnect, or on refresh().
+// and reloads when its resource changes, on reconnect, or on refresh(); it
+// empties when the app switches engine.
 import { useCallback, useEffect, useState } from "react";
 import type { AppError } from "../api/core";
 import type { EngineState } from "./engine";
@@ -18,6 +19,13 @@ export function useEngineList<T>(engine: EngineState, changes: number, fetch: ()
   const [loading, setLoading] = useState(false);
   const [token, setToken] = useState(0);
   const connected = engine.status === "connected";
+
+  // Another engine: the old one's items aren't this one's.
+  useEffect(() => {
+    if (engine.generation === 0) return;
+    setItems(null);
+    setError(null);
+  }, [engine.generation]);
 
   useEffect(() => {
     if (!connected) return;

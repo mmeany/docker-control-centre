@@ -1,8 +1,11 @@
-// Settings: the layout (Explorer or dashboard), where `docker compose` runs
-// (inside WSL, which a WSL engine needs for bind mounts, or on this machine)
-// and which WSL distro.
+// Settings: the Docker engine (Automatic or an address, applied straight
+// away), the layout (Explorer or dashboard), where `docker compose` runs
+// (inside WSL, which a WSL engine needs for bind mounts, or on this machine;
+// only Windows offers WSL) and which WSL distro.
 import { useEffect, useState } from "react";
-import { appApi } from "../api/app";
+import { appApi, type AboutInfo } from "../api/app";
+import { engineApi, ENGINE_ADDRESS_KEY, type EngineSelection, type EngineTest } from "../api/engine";
+import { describeSelection, describeSource, looksLikeDockerDesktop, readAddress } from "./engineChoice";
 import type { AppError, Settings } from "../api/core";
 import { composeApi, COMPOSE_DISTRO_KEY, COMPOSE_MODE_KEY, type ComposeOutput, type Distro } from "../api/compose";
 import { LAYOUT_KEY, LAYOUTS, readLayout, type Layout } from "../shell/layout";
@@ -16,8 +19,18 @@ interface Props {
 }
 
 export function SettingsDialog({ settings, onSaved, onClose }: Props) {
+  const savedAddress = readAddress(settings.values[ENGINE_ADDRESS_KEY]);
+  const [automatic, setAutomatic] = useState(savedAddress === null);
+  const [address, setAddress] = useState(savedAddress ?? "");
+  const [selection, setSelection] = useState<EngineSelection | null>(null);
+  const [engineTest, setEngineTest] = useState<{ busy: boolean; out: EngineTest | null; error: string | null }>({ busy: false, out: null, error: null });
+  const [os, setOs] = useState<AboutInfo["os"] | null>(null);
   const [layout, setLayout] = useState<Layout>(readLayout(settings.values[LAYOUT_KEY]));
-  const [mode, setMode] = useState<"wsl" | "host">(settings.values[COMPOSE_MODE_KEY] === "host" ? "host" : "wsl");
+  const savedMode = settings.values[COMPOSE_MODE_KEY];
+  // Unsaved: WSL on Windows, this computer elsewhere (as Rust decides).
+  const [modeChoice, setMode] = useState<"wsl" | "host" | null>(savedMode === "host" || savedMode === "wsl" ? savedMode : null);
+  const windows = os === "windows";
+  const mode: "wsl" | "host" = modeChoice ?? (windows || os === null ? "wsl" : "host");
   const [distro, setDistro] = useState(typeof settings.values[COMPOSE_DISTRO_KEY] === "string" ? (settings.values[COMPOSE_DISTRO_KEY] as string) : "");
   const [distros, setDistros] = useState<Distro[] | null>(null);
   const [test, setTest] = useState<{ busy: boolean; out: ComposeOutput | null; error: string | null }>({ busy: false, out: null, error: null });
@@ -38,15 +51,59 @@ export function SettingsDialog({ settings, onSaved, onClose }: Props) {
   }
 
   useEffect(() => {
+    let stale = false;
     composeApi
       .distros()
-      .then(setDistros)
-      .catch(() => setDistros([]));
+      .then((d) => !stale && setDistros(d))
+      .catch(() => !stale && setDistros([]));
+    engineApi
+      .selection()
+      .then((s) => !stale && setSelection(s))
+      .catch(() => {});
+    appApi
+      .aboutInfo()
+      .then((a) => !stale && setOs(a.os))
+      .catch(() => !stale && setOs("windows"));
+    return () => {
+      stale = true;
+    };
   }, []);
+
+  /** The address chosen in the dialog; null = Automatic. */
+  const chosen = automatic ? null : readAddress(address);
+
+  async function saveEngine(): Promise<boolean> {
+    if (!automatic && chosen === null) {
+      setEngineTest({ busy: false, out: null, error: "Type an address, or choose Automatic." });
+      return false;
+    }
+    if (chosen === savedAddress && selection) return true;
+    try {
+      setSelection(await engineApi.setAddress(chosen));
+      return true;
+    } catch (e) {
+      setEngineTest({ busy: false, out: null, error: (e as AppError).message });
+      return false;
+    }
+  }
+
+  async function testEngine() {
+    if (!automatic && chosen === null) {
+      setEngineTest({ busy: false, out: null, error: "Type an address, or choose Automatic." });
+      return;
+    }
+    setEngineTest({ busy: true, out: null, error: null });
+    try {
+      setEngineTest({ busy: false, out: await engineApi.testAddress(chosen), error: null });
+    } catch (e) {
+      setEngineTest({ busy: false, out: null, error: (e as AppError).message });
+    }
+  }
 
   async function save(): Promise<boolean> {
     setSaving(true);
     try {
+      if (!(await saveEngine())) return false;
       await appApi.setValue(LAYOUT_KEY, layout);
       await appApi.setValue(COMPOSE_MODE_KEY, mode);
       onSaved(await appApi.setValue(COMPOSE_DISTRO_KEY, distro || null));
@@ -71,6 +128,8 @@ export function SettingsDialog({ settings, onSaved, onClose }: Props) {
 
   const def = distros?.find((d) => d.default);
   const ok = test.out?.code === 0;
+  // The engine compose would meet: the typed address, else the one in use.
+  const engineEndpoint = chosen ?? (automatic ? selection?.endpoint : null) ?? "";
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -81,6 +140,46 @@ export function SettingsDialog({ settings, onSaved, onClose }: Props) {
         </div>
         <div className="dialog-body">
           <fieldset className="radio-group">
+            <legend>Docker engine</legend>
+            <label className="check-row">
+              <input type="radio" name="engine" checked={automatic} onChange={() => setAutomatic(true)} /> Automatic: DOCKER_HOST, the current docker context, or the first engine found on this computer
+            </label>
+            {automatic && selection?.automatic && <p className="hint settings-indent">Now using {describeSelection(selection)}</p>}
+            {automatic && selection?.automatic && selection.notes.map((n) => (
+              <p key={n} className="hint settings-indent">
+                {n}
+              </p>
+            ))}
+            <label className="check-row">
+              <input type="radio" name="engine" checked={!automatic} onChange={() => setAutomatic(false)} /> This address (tcp://, npipe:// or unix://)
+            </label>
+            {!automatic && (
+              <input
+                className="text-input mono settings-indent settings-address"
+                aria-label="Engine address"
+                value={address}
+                placeholder={selection?.endpoint ?? "unix:///var/run/docker.sock"}
+                spellCheck={false}
+                autoFocus
+                onChange={(e) => setAddress(e.target.value)}
+              />
+            )}
+          </fieldset>
+          <div className="settings-test">
+            <button className="btn" onClick={() => void testEngine()} disabled={engineTest.busy}>
+              {engineTest.busy ? "Testing…" : "Test engine"}
+            </button>
+            <span className="hint">Connects without saving. Saving switches engine straight away.</span>
+          </div>
+          {engineTest.error && <p className="warn-note">{engineTest.error}</p>}
+          {engineTest.out && (
+            <p className={engineTest.out.error ? "warn-note" : "ok-note"}>
+              {engineTest.out.error
+                ? engineTest.out.error
+                : `Docker ${engineTest.out.version} answered at ${engineTest.out.selection.endpoint}${engineTest.out.selection.automatic ? `, ${describeSource(engineTest.out.selection)}` : ""}.`}
+            </p>
+          )}
+          <fieldset className="radio-group">
             <legend>Layout</legend>
             {LAYOUTS.map((l) => (
               <label key={l.id} className="check-row">
@@ -90,13 +189,22 @@ export function SettingsDialog({ settings, onSaved, onClose }: Props) {
           </fieldset>
           <fieldset className="radio-group">
             <legend>Run docker compose</legend>
-            <label className="check-row">
-              <input type="radio" name="mode" checked={mode === "wsl"} onChange={() => setMode("wsl")} /> Inside WSL (for Docker Engine running in WSL: bind mounts resolve on the Linux side)
-            </label>
-            <label className="check-row">
-              <input type="radio" name="mode" checked={mode === "host"} onChange={() => setMode("host")} /> On this computer (Docker Desktop, or Linux and macOS)
-            </label>
+            {windows || mode === "wsl" ? (
+              <>
+                <label className="check-row">
+                  <input type="radio" name="mode" checked={mode === "wsl"} onChange={() => setMode("wsl")} /> Inside WSL (for Docker Engine running in WSL: bind mounts resolve on the Linux side)
+                </label>
+                <label className="check-row">
+                  <input type="radio" name="mode" checked={mode === "host"} onChange={() => setMode("host")} /> On this computer (Docker Desktop), using the engine above
+                </label>
+              </>
+            ) : (
+              <p className="hint">On this computer, using the engine above.</p>
+            )}
           </fieldset>
+          {mode === "wsl" && looksLikeDockerDesktop(engineEndpoint) && (
+            <p className="warn-note">The engine is Docker Desktop's ({engineEndpoint}). Compose inside WSL talks to WSL's own engine; Docker Desktop usually wants On this computer.</p>
+          )}
           {mode === "wsl" && (
             <div className="form-grid settings-grid">
               <label className="form-label" htmlFor="distro">
@@ -117,7 +225,7 @@ export function SettingsDialog({ settings, onSaved, onClose }: Props) {
           )}
           <div className="settings-test">
             <button className="btn" onClick={() => void runTest()} disabled={test.busy}>
-              {test.busy ? "Testing…" : "Test"}
+              {test.busy ? "Testing…" : "Test compose"}
             </button>
             <span className="hint">Saves, then runs docker compose version the way projects will run.</span>
           </div>

@@ -604,6 +604,8 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .settings-columns { display: flex; align-items: center; gap: 10px; }
 .settings-columns span { flex: 1; }
 .radio-group .settings-test { margin-top: 0; }
+.settings-indent { margin: 0 0 4px 22px; }
+.settings-address { display: block; width: calc(100% - 22px); box-sizing: border-box; }
 .dialog pre.ok-note, .dialog pre.warn-note { white-space: pre-wrap; font-size: 11.5px; user-select: text; }
 
 /* ---------- Container files ---------- */

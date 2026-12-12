@@ -172,7 +172,7 @@ export function DashboardLayout({ app }: { app: AppShell }) {
             </div>
           )}
           <div className="dash-content">
-            <div className="pane-main">{content}</div>
+            <div className="pane-main" key={`main-${app.engine.generation}`}>{content}</div>
             {app.detailsPane && (
               <aside className="pane-details dash-drawer" aria-label="Details">
                 {active?.details ?? <div className="empty-note">Select an item to see its details.</div>}

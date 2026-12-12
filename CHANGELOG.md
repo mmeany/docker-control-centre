@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Choose the engine:** Settings › Docker engine. *Automatic* (the
+  default) uses `DOCKER_HOST`, else the docker CLI's current context, else
+  the first engine that answers in the usual places for the OS: the WSL
+  engine on `tcp://localhost:2375` or Docker Desktop on Windows, the
+  `/var/run/docker.sock` socket, rootless Docker or Docker Desktop on Linux,
+  and Docker Desktop, Colima or OrbStack on macOS. While nothing answers it
+  keeps looking, so an engine started later is found. *This address* takes
+  a `tcp://`, `npipe://` or `unix://` address. **Test engine** connects
+  without saving, and saving switches engine straight away: open views
+  start over on the new one.
+- Compose run on this computer talks to the app's engine (`DOCKER_HOST` is
+  set for it).
+- On Linux and macOS, Settings no longer offers (or defaults to) running
+  compose inside WSL.
+- Crates with security advisories updated (cookie, serde_json, url).
+
 ## 0.6.0 (2026-11-13)
 
 - **Unnamed volumes:** anonymous volumes are named in the volumes list by

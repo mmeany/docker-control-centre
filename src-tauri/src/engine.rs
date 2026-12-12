@@ -1,7 +1,8 @@
-//! The Docker engine: where it is (DOCKER_HOST), the client, and the plain
+//! The Docker engine: its address, the client, and the plain
 //! data the UI sees. Mapping from bollard's models lives here so it can be
 //! unit-tested without an engine.
 
+use crate::engine_select::Selection;
 use crate::error::{AppError, ErrorKind};
 use bollard::models::{
     ContainerInspectResponse, ContainerSummary, EventMessage, PortSummary, SystemInfo,
@@ -10,8 +11,6 @@ use bollard::{Docker, API_DEFAULT_VERSION};
 use serde::Serialize;
 use std::time::{Duration, SystemTime};
 
-/// Used when DOCKER_HOST isn't set: the WSL engine exposed on TCP.
-pub const DEFAULT_HOST: &str = "tcp://localhost:2375";
 /// Seconds before a request (not a stream) gives up.
 const TIMEOUT_SECS: u64 = 30;
 
@@ -20,7 +19,7 @@ pub const LABEL_SERVICE: &str = "com.docker.compose.service";
 pub const LABEL_WORKING_DIR: &str = "com.docker.compose.project.working_dir";
 pub const LABEL_CONFIG_FILES: &str = "com.docker.compose.project.config_files";
 
-/// How to reach the engine, parsed from a DOCKER_HOST-style URL.
+/// How to reach the engine, parsed from a DOCKER_HOST-style address.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Endpoint {
     /// `tcp://host:port` or `http://host:port` (no TLS).
@@ -30,28 +29,31 @@ pub enum Endpoint {
 }
 
 impl Endpoint {
-    /// Parses DOCKER_HOST; empty or missing means [`DEFAULT_HOST`].
-    pub fn parse(docker_host: Option<&str>) -> Result<Endpoint, AppError> {
-        let raw = docker_host
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(DEFAULT_HOST);
+    /// Parses an address such as DOCKER_HOST or one typed in Settings.
+    pub fn parse(address: &str) -> Result<Endpoint, AppError> {
+        let raw = address.trim();
+        if raw.is_empty() {
+            return Err(AppError::invalid("No engine address given."));
+        }
         let lower = raw.to_ascii_lowercase();
         if lower.starts_with("tcp://") || lower.starts_with("http://") {
             let rest = &raw[raw.find("://").unwrap() + 3..];
             if rest.is_empty() {
-                return Err(AppError::invalid(format!("DOCKER_HOST {raw} has no host.")));
+                return Err(AppError::invalid(format!("The address {raw} has no host.")));
             }
             Ok(Endpoint::Http(raw.to_string()))
         } else if lower.starts_with("npipe://") || lower.starts_with("unix://") {
+            if raw.len() == raw.find("://").unwrap() + 3 {
+                return Err(AppError::invalid(format!("The address {raw} has no path.")));
+            }
             Ok(Endpoint::Local(raw.to_string()))
         } else if lower.starts_with("https://") || lower.starts_with("ssh://") {
             Err(AppError::invalid(format!(
-                "DOCKER_HOST {raw} needs TLS or SSH, which this version doesn't support yet."
+                "The address {raw} needs TLS or SSH, which this version doesn't support yet."
             )))
         } else {
             Err(AppError::invalid(format!(
-                "DOCKER_HOST {raw} isn't a tcp://, npipe:// or unix:// address."
+                "The address {raw} isn't a tcp://, npipe:// or unix:// address."
             )))
         }
     }
@@ -81,26 +83,46 @@ impl Endpoint {
     }
 }
 
-/// The engine as configured at start-up. The client connects lazily, so this
-/// can't fail because the engine is down.
+/// The engine in use (see `engine_select`). The client connects lazily, so
+/// this can't fail because the engine is down; a bad address gives an engine
+/// whose `docker()` says why.
 pub struct Engine {
     pub endpoint: Endpoint,
+    pub selection: Selection,
     client: Result<Docker, AppError>,
 }
 
 impl Engine {
-    pub fn from_env() -> Engine {
-        let host = std::env::var("DOCKER_HOST").ok();
-        match Endpoint::parse(host.as_deref()) {
+    pub fn new(selection: Selection) -> Engine {
+        match Endpoint::parse(&selection.endpoint) {
             Ok(endpoint) => {
                 let client = endpoint.connect();
-                Engine { endpoint, client }
+                Engine {
+                    endpoint,
+                    selection,
+                    client,
+                }
             }
             Err(e) => Engine {
-                endpoint: Endpoint::Http(host.unwrap_or_default()),
+                endpoint: Endpoint::Http(selection.endpoint.clone()),
+                selection,
                 client: Err(e),
             },
         }
+    }
+
+    /// For tests against a real engine: DOCKER_HOST, a docker context, or the
+    /// likeliest place for this OS (no pinging).
+    #[cfg(test)]
+    pub fn from_env() -> Engine {
+        let i = crate::engine_select::Inputs::gather(None);
+        Engine::new(Selection {
+            endpoint: crate::engine_select::pick_without_ping(&i),
+            source: crate::engine_select::Source::Fallback,
+            automatic: true,
+            tried: vec![],
+            notes: vec![],
+        })
     }
 
     pub fn docker(&self) -> Result<&Docker, AppError> {
@@ -401,6 +423,11 @@ pub fn configured_ports(c: &ContainerInspectResponse) -> Vec<String> {
 )]
 pub enum EngineMessage {
     Connected,
+    /// The app now uses another engine (Settings, or found while looking):
+    /// the UI starts over. Connected or Disconnected follows.
+    Switched {
+        endpoint: String,
+    },
     Disconnected {
         message: String,
     },
@@ -453,35 +480,22 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn parses_docker_host() {
+    fn parses_addresses() {
         assert_eq!(
-            Endpoint::parse(None).unwrap(),
-            Endpoint::Http(DEFAULT_HOST.into())
-        );
-        assert_eq!(
-            Endpoint::parse(Some("  ")).unwrap(),
-            Endpoint::Http(DEFAULT_HOST.into())
-        );
-        assert_eq!(
-            Endpoint::parse(Some("tcp://10.0.0.5:2375")).unwrap(),
+            Endpoint::parse(" tcp://10.0.0.5:2375 ").unwrap(),
             Endpoint::Http("tcp://10.0.0.5:2375".into())
         );
         assert_eq!(
-            Endpoint::parse(Some("npipe:////./pipe/docker_engine")).unwrap(),
+            Endpoint::parse("npipe:////./pipe/docker_engine").unwrap(),
             Endpoint::Local("npipe:////./pipe/docker_engine".into())
         );
         assert_eq!(
-            Endpoint::parse(Some("ssh://me@box")).unwrap_err().kind,
-            ErrorKind::Invalid
+            Endpoint::parse("unix:///var/run/docker.sock").unwrap(),
+            Endpoint::Local("unix:///var/run/docker.sock".into())
         );
-        assert_eq!(
-            Endpoint::parse(Some("tcp://")).unwrap_err().kind,
-            ErrorKind::Invalid
-        );
-        assert_eq!(
-            Endpoint::parse(Some("localhost:2375")).unwrap_err().kind,
-            ErrorKind::Invalid
-        );
+        for bad in ["", "  ", "ssh://me@box", "https://box:2376", "tcp://", "unix://", "localhost:2375"] {
+            assert_eq!(Endpoint::parse(bad).unwrap_err().kind, ErrorKind::Invalid, "{bad}");
+        }
     }
 
     fn port(private: u16, public: Option<u16>, ip: &str) -> PortSummary {
@@ -671,8 +685,8 @@ pub async fn hello_world_lock() -> tokio::sync::MutexGuard<'static, ()> {
         .await
 }
 
-/// Against a real engine: `cargo test --features integration` (uses DOCKER_HOST
-/// or the default address).
+/// Against a real engine: `cargo test --features integration` (DOCKER_HOST, a
+/// docker context, or the likeliest place for this OS).
 #[cfg(all(test, feature = "integration"))]
 mod integration {
     use super::*;

@@ -13,7 +13,7 @@ pub async fn list_container_dir(
     path: String,
     running: bool,
 ) -> Result<Listing, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let path = container_files::clean_path(&path)?;
     container_files::list(e.docker()?, &id, &path, running)
         .await
@@ -30,7 +30,7 @@ pub async fn copy_from_container(
 ) -> Result<CopyResult, AppError> {
     let path = container_files::clean_path(&path)?;
     container_files::copy_out(
-        state.engine.docker()?,
+        state.engine().docker()?,
         &id,
         &path,
         std::path::Path::new(&dest),
@@ -47,7 +47,7 @@ pub async fn copy_into_container(
     dir: String,
     sources: Vec<String>,
 ) -> Result<usize, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let dir = container_files::clean_path(&dir)?;
     let (archive, count) =
         tauri::async_runtime::spawn_blocking(move || container_files::pack(&sources))

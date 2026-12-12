@@ -16,7 +16,13 @@ use tokio::sync::oneshot;
 
 pub struct AppState {
     pub settings: SettingsStore,
-    pub engine: crate::engine::Engine,
+    /// The engine in use (read it with `engine()`). Replaced by `swap_engine`
+    /// when Settings change it or Automatic finds another; change feeds
+    /// subscribe to hear about it.
+    pub engine_slot: tokio::sync::watch::Sender<std::sync::Arc<crate::engine::Engine>>,
+    /// Held while looking for an engine, with when it last looked, so several
+    /// windows' feeds don't all probe at once.
+    pub looking: tokio::sync::Mutex<Option<std::time::Instant>>,
     /// Each window's change feed, by window label (see `engine::watch_engine`).
     pub watchers:
         std::sync::Mutex<std::collections::HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
@@ -27,6 +33,53 @@ pub struct AppState {
     /// Configured ports of containers that aren't running, by container id
     /// (`list_containers`; a container's configuration never changes).
     pub port_config: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
+}
+
+impl AppState {
+    pub fn new(settings: SettingsStore, engine: crate::engine::Engine) -> AppState {
+        AppState {
+            settings,
+            engine_slot: tokio::sync::watch::Sender::new(std::sync::Arc::new(engine)),
+            looking: Default::default(),
+            watchers: Default::default(),
+            streams: Default::default(),
+            terminals: Default::default(),
+            port_config: Default::default(),
+        }
+    }
+
+    /// The engine in use now.
+    pub fn engine(&self) -> std::sync::Arc<crate::engine::Engine> {
+        self.engine_slot.borrow().clone()
+    }
+
+    /// Uses `selection`. Same address: only the record of how it was chosen
+    /// changes (nothing restarts). Another address: `swap_engine`.
+    pub async fn replace_engine(&self, selection: crate::engine_select::Selection) {
+        let current = self.engine();
+        if current.selection == selection {
+            return;
+        }
+        let engine = crate::engine::Engine::new(selection);
+        if current.selection.endpoint == engine.selection.endpoint {
+            self.engine_slot.send_if_modified(|e| {
+                *e = std::sync::Arc::new(engine);
+                false
+            });
+        } else {
+            self.swap_engine(engine).await;
+        }
+    }
+
+    /// Switches to another engine: every feed hears of it, and streams and
+    /// terminals (which belong to the old one) stop. Their views start again
+    /// when the UI hears the switch.
+    pub async fn swap_engine(&self, engine: crate::engine::Engine) {
+        self.engine_slot.send_replace(std::sync::Arc::new(engine));
+        self.port_config.lock().unwrap().clear();
+        self.streams.stop_all();
+        streams::close_all_terminals(self).await;
+    }
 }
 
 #[tauri::command]
@@ -149,9 +202,11 @@ pub struct AboutInfo {
     name: String,
     version: String,
     project_url: &'static str,
+    /// "windows", "macos" or "linux".
+    os: &'static str,
 }
 
-/// Name and version (from tauri.conf.json) and the project address, for About.
+/// Name and version (from tauri.conf.json), the project address and the OS.
 #[tauri::command]
 pub fn about_info(app: AppHandle) -> AboutInfo {
     let info = app.package_info();
@@ -163,6 +218,11 @@ pub fn about_info(app: AppHandle) -> AboutInfo {
             .unwrap_or_else(|| info.name.clone()),
         version: info.version.to_string(),
         project_url: PROJECT_URL,
+        os: match crate::engine_select::Os::current() {
+            crate::engine_select::Os::Windows => "windows",
+            crate::engine_select::Os::MacOs => "macos",
+            crate::engine_select::Os::Linux => "linux",
+        },
     }
 }
 

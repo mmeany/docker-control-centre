@@ -132,9 +132,47 @@ export type EngineResource = "container" | "image" | "volume" | "network";
 export type EngineMessage =
   | { type: "connected" }
   | { type: "disconnected"; message: string }
+  /** The app now uses another engine: views start over. */
+  | { type: "switched"; endpoint: string }
   | { type: "changed"; resource: EngineResource; action: string; id: string };
 
+/** Settings value key: the typed engine address; absent = Automatic. */
+export const ENGINE_ADDRESS_KEY = "engine.address";
+
+/** Why this engine was chosen. */
+export type EngineSource =
+  | { kind: "setting" }
+  | { kind: "dockerHost" }
+  | { kind: "context"; name: string }
+  | { kind: "detected" }
+  | { kind: "fallback" };
+
+/** The engine in use and how it was found. */
+export interface EngineSelection {
+  endpoint: string;
+  source: EngineSource;
+  /** False when an address was typed in Settings. */
+  automatic: boolean;
+  /** The places tried, in order (detected and fallback only). */
+  tried: string[];
+  /** What was passed over and why. */
+  notes: string[];
+}
+
+/** What a choice would connect to (not saved). */
+export interface EngineTest {
+  selection: EngineSelection;
+  version: string | null;
+  error: string | null;
+}
+
 export const engineApi = {
+  /** The engine in use and how it was chosen. */
+  selection: () => call<EngineSelection>("engine_selection"),
+  /** Saves the choice (null = Automatic) and switches to it now. */
+  setAddress: (address: string | null) => call<EngineSelection>("set_engine_address", { address }),
+  /** Resolves and pings a choice without saving it. */
+  testAddress: (address: string | null) => call<EngineTest>("test_engine_address", { address }),
   info: () => call<EngineInfo>("engine_info"),
   listContainers: () => call<ContainerItem[]>("list_containers"),
   inspectContainer: (id: string) => call<ContainerDetails>("inspect_container", { id }),

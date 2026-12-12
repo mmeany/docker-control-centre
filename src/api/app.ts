@@ -17,7 +17,7 @@ export const appApi = {
     call<string | null>("pick_open_file", { title, filterName, extensions }),
   pickSaveFile: (title: string, defaultName: string) => call<string | null>("pick_save_file", { title, defaultName }),
 
-  /** Name, version and project address for About. */
+  /** Name, version, project address and OS (About, Settings' defaults). */
   aboutInfo: () => call<AboutInfo>("about_info"),
   /** Opens the project page (a fixed address) in the default browser. */
   openProjectPage: () => call<void>("open_project_page"),
@@ -27,4 +27,6 @@ export interface AboutInfo {
   name: string;
   version: string;
   projectUrl: string;
+  /** The OS the app runs on (compose runs in WSL by default only on Windows). */
+  os: "windows" | "macos" | "linux";
 }

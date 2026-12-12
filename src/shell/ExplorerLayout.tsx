@@ -104,7 +104,7 @@ export function ExplorerLayout({ app }: { app: AppShell }) {
     return (
       <div className="app popout">
         <div className="panes">
-          <div className="pane-main">{content}</div>
+          <div className="pane-main" key={`main-${app.engine.generation}`}>{content}</div>
         </div>
         {statusBar}
         {app.overlays}
@@ -194,9 +194,9 @@ export function ExplorerLayout({ app }: { app: AppShell }) {
           </div>
         </div>
         <div className="splitter" onMouseDown={startResize} />
-        <div className="pane-main">{content}</div>
+        <div className="pane-main" key={`main-${app.engine.generation}`}>{content}</div>
         {app.detailsPane && (
-          <aside className="pane-details" aria-label="Details">
+          <aside className="pane-details" aria-label="Details" key={`details-${app.engine.generation}`}>
             {active?.details ?? <div className="empty-note">Select an item to see its details.</div>}
           </aside>
         )}
