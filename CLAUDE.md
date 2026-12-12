@@ -43,15 +43,26 @@ milestones.
 - **Places are addresses:** every view is a `Place`, copyable as
   `/<section>/<path>` and typeable in the address bar (`parseAddress`). Each
   tab has its own back / forward history (`state/tabs.ts`).
-- **Engine:** one engine, via `bollard` over `DOCKER_HOST` (default
-  `tcp://localhost:2375`, the WSL engine; `npipe://` and `unix://` also work;
-  no TLS / SSH yet). Rust keeps one change feed (`watch_engine`, a Tauri
-  `Channel`) that reports connected / disconnected and changes per resource;
-  sections reload when `shell.engine.changes.<resource>` moves. No polling.
+- **Engine:** one engine, via `bollard` (`tcp://`, `npipe://`, `unix://`; no
+  TLS / SSH yet), chosen by `engine_select` (M16): an address typed in
+  Settings (values `engine.address`), else Automatic: `DOCKER_HOST`, the
+  docker CLI's current context, then the OS's usual places pinged in order
+  (Windows: `tcp://localhost:2375`, the WSL engine, then Docker Desktop's
+  pipe; Linux: `/var/run/docker.sock`, rootless, Docker Desktop; macOS:
+  Docker Desktop, `/var/run/docker.sock`, Colima, OrbStack). Resolved before
+  the window shows. The engine is `AppState::engine()` (a `watch` channel):
+  Settings switch it live (`set_engine_address`), and Automatic keeps
+  looking while a probed engine is unreachable. A switch stops every stream
+  and terminal, and each feed sends `switched`: the shell keys its panes on
+  `engine.generation`, so views start over. Rust keeps one change feed per
+  window (`watch_engine`, a Tauri `Channel`) that reports connected /
+  disconnected / switched and changes per resource; sections reload when
+  `shell.engine.changes.<resource>` moves. No polling of resources.
 - **Compose:** `compose::Runner` is `Wsl { distro }` (`wsl.exe -d <distro>
   --cd <wsl path> -- docker compose ...`, the default on Windows: a WSL engine
-  resolves bind mounts on the Linux side) or `Host`. Only allow-listed verbs
-  run (`compose::verb_args`). Paths convert both ways (`E:\x` <-> `/mnt/e/x`,
+  resolves bind mounts on the Linux side) or `Host { docker_host }` (the
+  app's engine, set as `DOCKER_HOST`; the only choice off Windows). Only
+  allow-listed verbs run (`compose::verb_args`). Paths convert both ways (`E:\x` <-> `/mnt/e/x`,
   `\\wsl.localhost\<distro>\…`). wsl.exe's own messages are UTF-16LE
   (`decode_output`). Projects come from container labels plus pinned compose
   files (settings `compose.pinned`, named by `compose config`). Compose files
@@ -115,7 +126,9 @@ src/sections/compose/       projects.ts (running + pinned, targets, paths; unit-
                             DropComposeDialog (dropped files: ticks, name, clash),
                             unnamedVolumes (the /volumes child: load, rows, notes),
                             NameVolumesDialog (keys / names, diffs, save in place), the section
-src/settings/SettingsDialog.tsx  compose in WSL or on the host, distro picker, test
+src/settings/SettingsDialog.tsx  the engine (Automatic / an address, test), compose in WSL or on
+                            the host (Windows only), distro picker, test
+src/settings/engineChoice.ts  saved address, how the engine was found (unit-tested)
 src/status/                 status.ts: one state model for containers, projects, images,
                             volumes, networks (unit-tested); LegendDialog
 src/status/filter.ts        tree Show levels on the status states; partition + "+ n more" (unit-tested)
@@ -123,7 +136,7 @@ src/components/StatusMark.tsx  the mark per state (shape + colour); SectionBadge
 src/sections/ResourceTree.tsx  tree branch with an "Orphaned (n)" folder
 src/sections/rules.ts       what uses what; prune candidates (unit-tested); flatPaths
 src/sections/common.tsx     NameList, PropsTable, UsedBy, runRemoval
-src/state/engineList.ts     useEngineList: load + reload on a resource's changes
+src/state/engineList.ts     useEngineList: load + reload on a resource's changes; empties on a switch
 src/sections/containers/    paths.ts (the @project/name/child path scheme), actions.ts (which
                             verbs apply to which states), views.tsx (inspect tables, details
                             pane), LogsView (one container or several merged) /
@@ -183,8 +196,10 @@ src-tauri/src/volume_move.rs  moving volume data: compose-labelled volumes, the 
                             helper (run, wait, remove), what's done after a failure (unit-tested)
 src-tauri/src/commands/resources.rs  list, inspect, remove (per-item results), pull
 src-tauri/src/window.rs     window size / position / maximised, restored before showing
-src-tauri/src/engine.rs     Endpoint (DOCKER_HOST), Engine, error mapping, DTOs and
+src-tauri/src/engine.rs     Endpoint (address parsing), Engine, error mapping, DTOs and
                             mapping from bollard models (unit-tested)
+src-tauri/src/engine_select.rs  which engine: precedence, docker context, the OS's places,
+                            probing (rules unit-tested over injected inputs)
 src-tauri/src/error.rs      AppError {kind, message, detail}; AppError::io
 src-tauri/src/settings.rs   Settings + SettingsStore (atomic write)
 src-tauri/src/util.rs       iso8601 (no date crate), safe_file_name
@@ -417,3 +432,7 @@ Details in `PLAN.md`.)
     (diff, Copy / Save as / Save in place with `.bak`); optionally move
     their data into the named volumes and bring the project up.
     15.1 ✅ find and show, 15.2 ✅ project view, 15.3 ✅ revise, 15.4 ✅ move data.
+16. ✅ Choose the engine (see PLAN.md, M16): Settings › Docker engine,
+    Automatic (DOCKER_HOST, docker context, the OS's usual places, keeps
+    looking) or an address; switched live; compose on this computer uses
+    the same engine; no WSL choice off Windows.

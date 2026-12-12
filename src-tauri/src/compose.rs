@@ -16,8 +16,9 @@ pub const PINNED_KEY: &str = "compose.pinned";
 pub enum Runner {
     /// Through wsl.exe; None = the default distro.
     Wsl { distro: Option<String> },
-    /// `docker compose` on this machine.
-    Host,
+    /// `docker compose` on this machine, with DOCKER_HOST set to the app's
+    /// engine (when known) so compose talks to the same one.
+    Host { docker_host: Option<String> },
 }
 
 impl Runner {
@@ -28,14 +29,14 @@ impl Runner {
     ) -> Runner {
         let host_default = !cfg!(windows);
         match mode.and_then(|v| v.as_str()) {
-            Some("host") => Runner::Host,
+            Some("host") => Runner::Host { docker_host: None },
             Some("wsl") => Runner::Wsl {
                 distro: distro
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty())
                     .map(String::from),
             },
-            _ if host_default => Runner::Host,
+            _ if host_default => Runner::Host { docker_host: None },
             _ => Runner::Wsl {
                 distro: distro
                     .and_then(|v| v.as_str())
@@ -234,7 +235,7 @@ pub fn command_line(
             args.extend(compose);
             Ok(("wsl.exe".into(), args, None))
         }
-        Runner::Host => {
+        Runner::Host { .. } => {
             for f in &target.files {
                 compose.push("-f".into());
                 compose.push(to_host_path(f)?);
@@ -942,7 +943,7 @@ mod tests {
     fn reads_the_runner_from_settings() {
         assert_eq!(
             Runner::from_values(Some(&json!("host")), None),
-            Runner::Host
+            Runner::Host { docker_host: None }
         );
         assert_eq!(
             Runner::from_values(Some(&json!("wsl")), Some(&json!("Ubuntu-Dev"))),
@@ -1014,7 +1015,7 @@ mod tests {
         };
         if cfg!(windows) {
             assert_eq!(
-                command_line(&Runner::Host, &t, "up").unwrap_err().kind,
+                command_line(&Runner::Host { docker_host: None }, &t, "up").unwrap_err().kind,
                 crate::error::ErrorKind::Invalid
             );
             let t = Target {
@@ -1022,7 +1023,7 @@ mod tests {
                 dir: "/mnt/e/app".into(),
                 files: vec![],
             };
-            let (prog, args, dir) = command_line(&Runner::Host, &t, "pull").unwrap();
+            let (prog, args, dir) = command_line(&Runner::Host { docker_host: None }, &t, "pull").unwrap();
             assert_eq!(
                 (prog.as_str(), args, dir.as_deref()),
                 (
@@ -1032,7 +1033,7 @@ mod tests {
                 )
             );
         } else {
-            let (prog, args, dir) = command_line(&Runner::Host, &t, "up").unwrap();
+            let (prog, args, dir) = command_line(&Runner::Host { docker_host: None }, &t, "up").unwrap();
             assert_eq!(prog, "docker");
             assert_eq!(args[0], "compose");
             assert_eq!(dir.as_deref(), Some("/srv/app"));

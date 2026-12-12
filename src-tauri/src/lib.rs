@@ -7,6 +7,7 @@ mod compose_edit;
 mod container_files;
 mod containers;
 mod engine;
+mod engine_select;
 mod error;
 mod resources;
 mod settings;
@@ -28,14 +29,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
-            app.manage(AppState {
-                settings: SettingsStore::new(dir),
-                engine: engine::Engine::from_env(),
-                watchers: Default::default(),
-                streams: Default::default(),
-                terminals: Default::default(),
-                port_config: Default::default(),
-            });
+            let settings = SettingsStore::new(dir);
+            // Before the window shows: refused connections answer at once,
+            // and each candidate gets at most a moment.
+            let setting = commands::engine::address_setting(&settings);
+            let inputs = engine_select::Inputs::gather(setting);
+            let selection = tauri::async_runtime::block_on(engine_select::resolve(&inputs));
+            app.manage(AppState::new(settings, engine::Engine::new(selection)));
             if let Some(main) = app.get_webview_window("main") {
                 window::restore(&main, &app.state::<AppState>().settings);
                 window::save_on_close(&main);
@@ -58,6 +58,9 @@ pub fn run() {
             commands::engine::watch_engine,
             commands::engine::container_action,
             commands::engine::inspect_container,
+            commands::engine::engine_selection,
+            commands::engine::set_engine_address,
+            commands::engine::test_engine_address,
             commands::streams::stream_logs,
             commands::streams::stop_stream,
             commands::streams::export_logs,

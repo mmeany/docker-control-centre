@@ -126,10 +126,22 @@ SmartScreen warns on first run: **More info**, then **Run anyway**.
 
 ## Connecting to Docker
 
-The app uses `DOCKER_HOST` when it's set (`tcp://`, `npipe://` or `unix://`),
-and `tcp://localhost:2375` otherwise. That default suits Docker Engine in WSL
-with its API published on localhost: **[docs/WSL-SETUP.md](docs/WSL-SETUP.md)**
-walks through setting that up.
+**Settings › Docker engine** chooses the engine, and changing it takes effect
+straight away. *Automatic* (the default) uses `DOCKER_HOST` if it's set, else
+the docker CLI's current context (as Docker Desktop sets it), else the first
+engine that answers in the usual places:
+
+- **Windows:** `tcp://localhost:2375` (Docker Engine in WSL with its API
+  published on localhost), then Docker Desktop's `npipe:////./pipe/docker_engine`.
+  **[docs/WSL-SETUP.md](docs/WSL-SETUP.md)** walks through the WSL setup.
+- **Linux:** `/var/run/docker.sock`, then rootless Docker
+  (`$XDG_RUNTIME_DIR/docker.sock`) and Docker Desktop.
+- **macOS:** Docker Desktop, `/var/run/docker.sock`, Colima, OrbStack.
+
+While nothing answers, Automatic keeps looking. *This address* takes a
+`tcp://`, `npipe://` or `unix://` address instead (no TLS or SSH yet); it wins
+over `DOCKER_HOST`. On Linux, your user needs access to the socket (the
+`docker` group).
 
 **Security:** port 2375 is the Docker API with no authentication. Anyone who
 can reach it controls the engine and, through it, the machine. Only bind it to

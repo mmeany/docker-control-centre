@@ -112,11 +112,11 @@
     pick_folder: () => null,
     pick_open_file: () => "E:\\projects\\wiki\\compose.yml",
     pick_save_file: () => null,
-    about_info: () => ({ name: "Docker Control Centre", version: window.__APP_VERSION__ || "unknown", projectUrl: "https://github.com/mmeany/docker-control-centre" }),
+    about_info: () => ({ name: "Docker Control Centre", version: window.__APP_VERSION__ || "unknown", projectUrl: "https://github.com/mmeany/docker-control-centre", os: window.__MOCK_OS__ || "windows" }),
     open_project_page: () => null,
     engine_info: () => ({
       name: "ubuntu-dev",
-      endpoint: "tcp://localhost:2375",
+      endpoint: engineSelection.endpoint,
       serverVersion: "28.5.1",
       operatingSystem: "Ubuntu 24.04.3 LTS",
       containers: containers.length,
@@ -528,6 +528,24 @@
       return id;
     },
     open_popout: (a) => ((window.__popouts = [...(window.__popouts || []), a]), null),
+    // The engine choice: Automatic finds the WSL engine; a typed address is used as it is.
+    engine_selection: () => engineSelection,
+    set_engine_address: (a) => {
+      if (a.address && !/^(tcp|http|npipe|unix):\/\/./i.test(a.address)) throw { kind: "invalid", message: `The address ${a.address} isn't a tcp://, npipe:// or unix:// address.` };
+      a.address ? (settings.values["engine.address"] = a.address) : delete settings.values["engine.address"];
+      engineSelection = selectionFor(a.address);
+      setTimeout(() => {
+        window.__engine({ type: "switched", endpoint: engineSelection.endpoint });
+        window.__engine({ type: "connected" });
+      }, 20);
+      return engineSelection;
+    },
+    test_engine_address: (a) => {
+      const selection = selectionFor(a.address);
+      return /:1$/.test(selection.endpoint)
+        ? { selection, version: null, error: `Can't reach the Docker engine at ${selection.endpoint}. Is it running?` }
+        : { selection, version: "28.5.1", error: null };
+    },
     watch_engine: (a) => {
       engineChannel = a.onMessage;
       engineIndex = 0;
@@ -535,6 +553,13 @@
       return null;
     },
   };
+
+  function selectionFor(address) {
+    return address
+      ? { endpoint: address, source: { kind: "setting" }, automatic: false, tried: [], notes: [] }
+      : { endpoint: "tcp://localhost:2375", source: { kind: "detected" }, automatic: true, tried: ["tcp://localhost:2375", "npipe:////./pipe/docker_engine"], notes: [] };
+  }
+  let engineSelection = selectionFor(null);
 
   window.__mock = {};
   /** The default handlers, for a scenario's override to wrap. */

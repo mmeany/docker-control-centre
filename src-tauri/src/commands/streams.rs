@@ -74,8 +74,9 @@ pub fn stream_logs(
     query: LogQuery,
     on_message: Channel<LogMessage>,
 ) -> Result<u64, AppError> {
-    let docker = state.engine.docker()?.clone();
-    let endpoint = state.engine.endpoint.display().to_string();
+    let engine = state.engine();
+    let docker = engine.docker()?.clone();
+    let endpoint = engine.endpoint.display().to_string();
     let stream_id = state.streams.next_id();
     let app = window.app_handle().clone();
     let task = tauri::async_runtime::spawn(async move {
@@ -142,7 +143,7 @@ pub async fn export_logs(
     timestamps: bool,
     path: String,
 ) -> Result<usize, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let q = LogQuery {
         follow: false,
         ..query
@@ -184,7 +185,7 @@ pub async fn terminal_open(
     rows: u16,
     on_message: Channel<TermMessage>,
 ) -> Result<u64, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let docker = e.docker()?.clone();
     let opts = CreateExecOptions::<String> {
         attach_stdin: Some(true),
@@ -315,7 +316,7 @@ pub async fn terminal_resize(
         Some(t) => t.exec_id.clone(),
         None => return Ok(()),
     };
-    let e = &state.engine;
+    let e = state.engine();
     e.docker()?
         .resize_exec(
             &exec_id,
@@ -353,6 +354,14 @@ pub async fn close_window_terminals(state: &AppState, window: &str) {
     }
 }
 
+/// Closes every terminal (the engine changed).
+pub async fn close_all_terminals(state: &AppState) {
+    let all: Vec<Terminal> = state.terminals.lock().await.drain().map(|(_, t)| t).collect();
+    for mut t in all {
+        let _ = t.input.shutdown().await;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Stats
 
@@ -363,7 +372,8 @@ pub fn stream_stats(
     id: String,
     on_message: Channel<StatsSample>,
 ) -> Result<u64, AppError> {
-    let docker = state.engine.docker()?.clone();
+    let engine = state.engine();
+    let docker = engine.docker()?.clone();
     let stream_id = state.streams.next_id();
     let app = window.app_handle().clone();
     let task = tauri::async_runtime::spawn(async move {
@@ -456,8 +466,9 @@ pub fn stream_stats_totals(
     state: State<'_, AppState>,
     on_message: Channel<TotalsMessage>,
 ) -> Result<u64, AppError> {
-    let docker = state.engine.docker()?.clone();
-    let endpoint = state.engine.endpoint.display().to_string();
+    let engine = state.engine();
+    let docker = engine.docker()?.clone();
+    let endpoint = engine.endpoint.display().to_string();
     let stream_id = state.streams.next_id();
     let app = window.app_handle().clone();
     let task = tauri::async_runtime::spawn(async move {

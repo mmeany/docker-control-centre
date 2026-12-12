@@ -8,7 +8,7 @@ A Windows-first Tauri v2 desktop app for managing a Docker engine, using the Win
 |---|---|
 | Scaffold | `scaffold-tauri-app` skill (mmeany/tauri-desktop-template), then reshape to the CLAUDE.md layout |
 | Navigation | Faithful Explorer: path-addressable locations, per-tab back/forward/up history, typed paths in the address bar |
-| Engine | One engine via `bollard`, from `DOCKER_HOST`, falling back to `tcp://localhost:2375`; the engine is still the path root so multi-engine can come later |
+| Engine | One engine via `bollard`, chosen in Settings: an address, or Automatic (`DOCKER_HOST`, the docker context, then the OS's usual places; M16), switched live; the engine is still the path root so multi-engine can come later |
 | Opening an item | Double-click navigates *into* it (containers, projects, images, volumes and networks are all folders) |
 | v1 scope | Containers, logs, exec terminal, stats, images/volumes/networks, Compose, container Files |
 | Compose discovery | `com.docker.compose.*` labels plus manually pinned compose files (Windows path stored, WSL path derived) |
@@ -550,3 +550,37 @@ bring the project back up on the named volumes.
   (`DialogHelp`); Mounts and Volumes topics mention the marks and labels.
 - Docs: README, CLAUDE.md (code layout, compose notes).
 - Delivery: four commits, 15.1 to 15.4.
+
+## M16: Choose the Docker engine (agreed 2026-12-12)
+
+The app grew past WSL: it builds and runs on Linux, where Docker listens on
+a unix socket, not `tcp://localhost:2375`. The engine becomes a setting,
+and the app works out a sensible one for the OS by itself.
+
+### Decisions
+
+| Area | Decision |
+|---|---|
+| Choice | Settings › Docker engine: *Automatic* (default) or *This address* (`tcp://`, `npipe://`, `unix://`; no TLS / SSH yet). Saved in settings values `engine.address` (absent = Automatic) |
+| Precedence | A typed address > `DOCKER_HOST` > the docker CLI's current context > probing. Typed wins so the choice in the app always does what it says |
+| Docker context | `DOCKER_CONTEXT`, else `currentContext` in `<DOCKER_CONFIG or ~/.docker>/config.json`; `default` = none. Found by scanning `contexts/meta/*/meta.json` for its Name (no sha256). Skipped, with a note, if it isn't found, needs TLS (`contexts/tls/<dir>/docker`) or SSH |
+| Probing | Windows: `tcp://localhost:2375`, `npipe:////./pipe/docker_engine`. Linux: `/var/run/docker.sock`, `$XDG_RUNTIME_DIR/docker.sock`, `~/.docker/desktop/docker.sock`. macOS: `~/.docker/run/docker.sock`, `/var/run/docker.sock`, Colima, OrbStack. Missing socket files aren't tried; the rest are pinged at once (1.5 s each); the first in order that answers wins. None: the first existing socket, else the first candidate ("fallback") |
+| Start-up | Resolved in `setup` before the window shows (refused connections answer at once) |
+| Live | The engine sits in a `tokio::sync::watch` channel. A switch stops every stream and terminal (they belong to the old engine) and each window's feed sends `switched`; the shell keys its panes on `engine.generation`, so open views start over, and lists empty and reload |
+| Keeps looking | Only when Automatic found the engine by probing: while disconnected, a feed probes again (one window at a time, at most every 3 s) and switches if another answers |
+| Compose | On this computer, `docker compose` gets `DOCKER_HOST` = the app's engine. WSL runs are unchanged. Off Windows the dialog offers no WSL choice (its default was wrong there: an unsaved mode showed WSL) |
+
+### Work
+
+- Rust `engine_select.rs` (rules over injected inputs, unit-tested; context
+  parsing; resolve with pings); `Endpoint::parse(&str)`; `Engine::new
+  (selection)`; `AppState::engine()` / `replace_engine` / `swap_engine`;
+  `watch_engine` raced against engine changes; commands `engine_selection`,
+  `set_engine_address`, `test_engine_address`; `about_info` gains `os`.
+- UI: `useEngine` handles `switched` (`generation`); `useEngineList` empties
+  on a switch; Settings' Docker engine fieldset (Test engine, what Automatic
+  found and why, Docker Desktop pipe + WSL warning); `engineChoice.ts`
+  (unit-tested).
+- ui-check: mocks for the three commands; scenario `engine-settings`.
+- Help (connecting, settings), README, WSL-SETUP, CLAUDE.md, CHANGELOG.
+- Delivery: one commit on a branch (`engine-selection`).

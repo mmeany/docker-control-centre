@@ -20,7 +20,7 @@ use tauri::{Manager, State, Window};
 
 #[tauri::command]
 pub async fn list_images(state: State<'_, AppState>) -> Result<Vec<ImageItem>, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let opts = ListImagesOptionsBuilder::new().all(false).build();
     let list = e
         .docker()?
@@ -35,7 +35,7 @@ pub async fn inspect_image(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<ImageDetails, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let docker = e.docker()?;
     let (inspect, history) =
         futures_util::join!(docker.inspect_image(&id), docker.image_history(&id));
@@ -53,7 +53,7 @@ pub async fn remove_images(
     refs: Vec<String>,
     force: bool,
 ) -> Result<Vec<ActionResult>, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let docker = e.docker()?;
     let endpoint = e.endpoint.display();
     // One at a time: tags of the same image would otherwise race each other.
@@ -85,8 +85,9 @@ pub fn pull_image(
             "Enter an image name, such as nginx:latest.",
         ));
     }
-    let docker = state.engine.docker()?.clone();
-    let endpoint = state.engine.endpoint.display().to_string();
+    let engine = state.engine();
+    let docker = engine.docker()?.clone();
+    let endpoint = engine.endpoint.display().to_string();
     let id = state.streams.next_id();
     let app = window.app_handle().clone();
     let task = tauri::async_runtime::spawn(async move {
@@ -137,7 +138,7 @@ pub fn pull_image(
 
 #[tauri::command]
 pub async fn list_volumes(state: State<'_, AppState>) -> Result<Vec<VolumeItem>, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let r = e
         .docker()?
         .list_volumes(None::<bollard::query_parameters::ListVolumesOptions>)
@@ -158,7 +159,7 @@ pub async fn remove_volumes(
     state: State<'_, AppState>,
     names: Vec<String>,
 ) -> Result<Vec<ActionResult>, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let docker = e.docker()?;
     let endpoint = e.endpoint.display();
     let runs = names.into_iter().map(|id| async move {
@@ -178,7 +179,7 @@ pub async fn remove_volumes(
 
 #[tauri::command]
 pub async fn list_networks(state: State<'_, AppState>) -> Result<Vec<NetworkItem>, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let list = e
         .docker()?
         .list_networks(None)
@@ -194,7 +195,7 @@ pub async fn remove_networks(
     state: State<'_, AppState>,
     ids: Vec<String>,
 ) -> Result<Vec<ActionResult>, AppError> {
-    let e = &state.engine;
+    let e = state.engine();
     let docker = e.docker()?;
     let endpoint = e.endpoint.display();
     let runs = ids.into_iter().map(|id| async move {

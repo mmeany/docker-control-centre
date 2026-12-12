@@ -2,9 +2,9 @@
 
 This is the setup the app is built for: Docker Engine (not Docker Desktop)
 running in a WSL 2 distro, with its API published on `localhost` so Windows
-programs can reach it. If you use Docker Desktop instead, skip this page, set
-`DOCKER_HOST=npipe:////./pipe/docker_engine`, and choose **On this computer**
-for Compose in **Settings**.
+programs can reach it. If you use Docker Desktop instead, skip this page: the
+app finds Docker Desktop by itself (or set the engine in **Settings**), and
+choose **On this computer** for Compose in **Settings**.
 
 ## 1. A WSL 2 distro with systemd
 
@@ -70,8 +70,11 @@ docker -H tcp://localhost:2375 version
 
 ## 4. Point Windows at it (optional)
 
-Docker Control Centre uses `tcp://localhost:2375` when `DOCKER_HOST` isn't
-set, so this step is only for the Windows `docker` CLI and other tools:
+Docker Control Centre looks at `tcp://localhost:2375` first when `DOCKER_HOST`
+isn't set and the docker CLI has no current context (Settings › Docker engine,
+*Automatic*), so this step is only for the Windows `docker` CLI and other
+tools. If Docker Desktop is installed too, its context may win: type
+`tcp://localhost:2375` under *This address* in Settings to be sure.
 
 ```powershell
 setx DOCKER_HOST tcp://localhost:2375
@@ -85,7 +88,7 @@ on the Linux side: `./data` in a project on `E:\` must reach the engine as
 `wsl.exe [-d <distro>] --cd <project folder> -- docker compose …`.
 
 Open **Settings** (top right) to pick the distro if Docker isn't in your
-default one, and press **Test**: it runs `docker compose version` exactly the
+default one, and press **Test compose**: it runs `docker compose version` exactly the
 way projects will run.
 
 ## Troubleshooting

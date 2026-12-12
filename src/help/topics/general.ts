@@ -84,10 +84,13 @@ Drag a compose file, or a folder holding one, from File Explorer onto the window
 
 ### Which engine
 
-- If \`DOCKER_HOST\` is set, the app uses it: \`tcp://\`, \`npipe://\` and \`unix://\` addresses work (no TLS or SSH yet).
-- Otherwise it uses \`tcp://localhost:2375\`, which suits Docker Engine in WSL with its API published on localhost.
+**Settings › Docker engine** chooses. An address typed there (\`tcp://\`, \`npipe://\` or \`unix://\`; no TLS or SSH yet) is used as it is. *Automatic*, the default, takes the first of:
 
-To use another engine, set \`DOCKER_HOST\` and restart the app.
+1. \`DOCKER_HOST\`, if it's set.
+2. The docker CLI's current context (\`docker context use\`), as Docker Desktop on Linux and macOS sets it.
+3. The first engine that answers in the usual places: on Windows \`tcp://localhost:2375\` (Docker Engine in WSL), then Docker Desktop's pipe; on Linux \`/var/run/docker.sock\`, then rootless Docker and Docker Desktop; on macOS Docker Desktop, \`/var/run/docker.sock\`, Colima and OrbStack.
+
+While nothing answers, Automatic keeps looking, so an engine started later is found without restarting the app. Settings shows which engine is in use and why.
 
 ### Docker Engine in WSL
 
@@ -118,12 +121,13 @@ The totals only run while the overview is open. Choose a section in the side pan
   },
   settings: {
     title: "Settings",
-    body: `- **Layout:** Explorer (tree, tabs and an address bar) or the dashboard (side panel, overview and boards). Switching keeps you where you are.
-- **Run docker compose:** *Inside WSL* for Docker Engine running in WSL, so bind-mount paths resolve on the Linux side. Windows paths are converted (\`E:\\projects\\shop\` becomes \`/mnt/e/projects/shop\`). *On this computer* runs \`docker compose\` directly, for Docker Desktop.
+    body: `- **Docker engine:** *Automatic* uses \`DOCKER_HOST\`, else the docker CLI's current context, else the first engine that answers in the usual places for this computer; the line under it says which engine is in use and why. *This address* uses a \`tcp://\`, \`npipe://\` or \`unix://\` address as it is. **Test engine** connects without saving. Saving switches engine straight away: open views start over on the new engine.
+- **Layout:** Explorer (tree, tabs and an address bar) or the dashboard (side panel, overview and boards). Switching keeps you where you are.
+- **Run docker compose** (Windows): *Inside WSL* for Docker Engine running in WSL, so bind-mount paths resolve on the Linux side. Windows paths are converted (\`E:\\projects\\shop\` becomes \`/mnt/e/projects/shop\`). *On this computer* runs \`docker compose\` directly, for Docker Desktop. On Linux and macOS compose always runs on this computer. On this computer, compose talks to the engine chosen above.
 - **WSL distro:** which distro compose runs in; *Default* is WSL's default distro. Folders inside another distro can't be used from this one.
-- **Test** saves, then runs \`docker compose version\` the way projects will run, so you can see it works.
+- **Test compose** saves, then runs \`docker compose version\` the way projects will run, so you can see it works.
 - **Reset all column layouts** puts every list and table back to its default column widths and shows hidden columns again. It asks first, and happens straight away (not on Save).
 
-Settings are saved in \`%APPDATA%\\com.mmeany.dockercontrolcentre\\settings.json\`. Nothing secret is stored there.`,
+Settings are saved in \`settings.json\` in the app's config folder (on Windows \`%APPDATA%\\com.mmeany.dockercontrolcentre\`, on Linux \`~/.config/com.mmeany.dockercontrolcentre\`). Nothing secret is stored there.`,
   },
 };
