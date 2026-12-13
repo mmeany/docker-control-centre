@@ -220,7 +220,7 @@ pub fn about_info(app: AppHandle) -> AboutInfo {
         project_url: PROJECT_URL,
         os: match crate::engine_select::Os::current() {
             crate::engine_select::Os::Windows => "windows",
-            crate::engine_select::Os::MacOs => "macos",
+            crate::engine_select::Os::Mac => "macos",
             crate::engine_select::Os::Linux => "linux",
         },
     }
