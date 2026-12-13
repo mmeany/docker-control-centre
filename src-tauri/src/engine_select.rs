@@ -17,7 +17,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Os {
     Windows,
-    MacOs,
+    Mac,
     Linux,
 }
 
@@ -26,7 +26,7 @@ impl Os {
         if cfg!(windows) {
             Os::Windows
         } else if cfg!(target_os = "macos") {
-            Os::MacOs
+            Os::Mac
         } else {
             Os::Linux
         }
@@ -181,7 +181,7 @@ pub fn candidates(os: Os, home: Option<&str>, xdg_runtime_dir: Option<&str>) -> 
                 v.push(format!("unix://{h}/.docker/desktop/docker.sock")); // Docker Desktop
             }
         }
-        Os::MacOs => {
+        Os::Mac => {
             if let Some(h) = home {
                 v.push(format!("unix://{h}/.docker/run/docker.sock")); // Docker Desktop
             }
@@ -201,7 +201,7 @@ fn socket_path(address: &str) -> Option<&str> {
 }
 
 /// With nothing answering: the first candidate whose socket exists, else the first.
-pub fn fallback<'a>(candidates: &'a [String], exists: impl Fn(&str) -> bool) -> Option<&'a String> {
+pub fn fallback(candidates: &[String], exists: impl Fn(&str) -> bool) -> Option<&String> {
     candidates
         .iter()
         .find(|c| socket_path(c).is_some_and(&exists))
@@ -463,7 +463,7 @@ mod tests {
             ["unix:///var/run/docker.sock"]
         );
         assert_eq!(
-            candidates(Os::MacOs, Some("/Users/me"), None),
+            candidates(Os::Mac, Some("/Users/me"), None),
             [
                 "unix:///Users/me/.docker/run/docker.sock",
                 "unix:///var/run/docker.sock",
